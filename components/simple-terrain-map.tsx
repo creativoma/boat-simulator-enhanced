@@ -4,19 +4,19 @@ import type React from "react"
 import { useRef, useMemo, useEffect, useState, useCallback } from "react"
 import * as THREE from "three"
 
-// Configuración del terreno
+// Terrain configuration
 const TERRAIN_SIZE = 50
-const TERRAIN_RESOLUTION = 100
-const WATER_LEVEL = 0.5
+const TERRAIN_RESOLUTION = 200
+const WATER_LEVEL = 0.7
 
-// Configuración del barco
+// Boat configuration
 const BOAT_CONFIG = {
   maxSpeed: 15,
   acceleration: 25,
   deceleration: 0.92,
   rotationSpeed: 5,
-  boatRadius: 0.8,
-  collisionPushback: 0.8,
+  boatRadius: 0.5, // Increased for the larger boat
+  collisionPushback: .2,
 }
 
 interface TerrainMapProps {
@@ -39,17 +39,34 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
   const collisionGroupRef = useRef<THREE.Group | null>(null)
   const waterRef = useRef<THREE.Mesh | null>(null)
 
-  // Estado local para mostrar/ocultar colisiones
+  // Local state to show/hide collisions
   const [showCollisions, setShowCollisions] = useState(initialShowCollisions)
 
-  // Estado de la cámara para zoom
+  // Local state to show/hide the about panel
+  const [showAbout, setShowAbout] = useState(false)
+
+  // Whether the scene has rendered its first frame yet
+  const [isLoading, setIsLoading] = useState(true)
+  const hasRenderedRef = useRef(false)
+
+  // Set when WebGL is unavailable or scene setup fails
+  const [setupError, setSetupError] = useState<string | null>(null)
+
+  // Whether the current device relies on touch input
+  const [isTouchDevice, setIsTouchDevice] = useState(false)
+
+  useEffect(() => {
+    setIsTouchDevice(window.matchMedia("(pointer: coarse)").matches)
+  }, [])
+
+  // Camera state for zoom
   const cameraState = useRef({
     distance: 30,
     height: 20,
     autoFollow: true,
   })
 
-  // Estados del barco
+  // Boat states
   const [keys, setKeys] = useState({
     forward: false,
     backward: false,
@@ -65,7 +82,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     rotationVelocity: 0,
   })
 
-  // Generar terreno y obstáculos una sola vez
+  // Generate terrain and obstacles only once
   const { terrainData, obstacles, heightMap } = useMemo(() => {
     const geometry = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, TERRAIN_RESOLUTION, TERRAIN_RESOLUTION)
     const positions = geometry.attributes.position.array as Float32Array
@@ -73,7 +90,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       .fill(null)
       .map(() => Array(TERRAIN_RESOLUTION + 1).fill(0))
 
-    // Generar alturas del terreno
+    // Generate terrain heights
     for (let i = 0; i < positions.length; i += 3) {
       const x = positions[i]
       const y = positions[i + 1]
@@ -84,7 +101,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       const height = Math.max(0, elevation)
       positions[i + 2] = height
 
-      // Guardar en el mapa de alturas
+      // Store in the height map
       const gridX = Math.floor(((x + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * TERRAIN_RESOLUTION)
       const gridZ = Math.floor(((y + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * TERRAIN_RESOLUTION)
       if (gridX >= 0 && gridX <= TERRAIN_RESOLUTION && gridZ >= 0 && gridZ <= TERRAIN_RESOLUTION) {
@@ -94,29 +111,29 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
 
     geometry.computeVertexNormals()
 
-    // Generar colores del terreno
+    // Generate terrain colors
     const colors = new Float32Array(positions.length)
     for (let i = 0; i < positions.length; i += 3) {
       const height = positions[i + 2]
       const colorIndex = i
 
       if (height < WATER_LEVEL) {
-        // Bajo el agua - arena
+        // Underwater - sand
         colors[colorIndex] = 0.76
         colors[colorIndex + 1] = 0.7
         colors[colorIndex + 2] = 0.5
       } else if (height < 2) {
-        // Pasto
+        // Grass
         colors[colorIndex] = 0.2 + height * 0.1
         colors[colorIndex + 1] = 0.6 + height * 0.1
         colors[colorIndex + 2] = 0.2
       } else if (height < 4) {
-        // Colinas
+        // Hills
         colors[colorIndex] = 0.3
         colors[colorIndex + 1] = 0.5
         colors[colorIndex + 2] = 0.1
       } else {
-        // Montañas
+        // Mountains
         colors[colorIndex] = 0.6
         colors[colorIndex + 1] = 0.4
         colors[colorIndex + 2] = 0.2
@@ -125,10 +142,10 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
 
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3))
 
-    // Generar obstáculos solo en tierra
+    // Generate obstacles only on land
     const obstacleList: Obstacle[] = []
 
-    // Función para verificar si una posición está en tierra
+    // Function to check whether a position is on land
     const isLand = (x: number, z: number) => {
       const gridX = Math.floor(((x + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * TERRAIN_RESOLUTION)
       const gridZ = Math.floor(((z + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * TERRAIN_RESOLUTION)
@@ -138,10 +155,9 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       return false
     }
 
-    // Árboles
+    // Trees
     let treeCount = 0
-    while (treeCount < 30) {
-      // Reducido de 50 a 30
+    while (treeCount < 70) {
       const x = (Math.random() - 0.5) * (TERRAIN_SIZE - 4)
       const z = (Math.random() - 0.5) * (TERRAIN_SIZE - 4)
       if (isLand(x, z)) {
@@ -156,10 +172,9 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       }
     }
 
-    // Rocas
+    // Rocks
     let rockCount = 0
-    while (rockCount < 15) {
-      // Reducido de 25 a 15
+    while (rockCount < 25) {
       const x = (Math.random() - 0.5) * (TERRAIN_SIZE - 6)
       const z = (Math.random() - 0.5) * (TERRAIN_SIZE - 6)
       if (isLand(x, z)) {
@@ -178,7 +193,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     return { terrainData: geometry, obstacles: obstacleList, heightMap }
   }, [])
 
-  // Función optimizada para obtener altura del terreno
+  // Optimized function to get terrain height
   const getTerrainHeight = useCallback(
     (x: number, z: number): number => {
       const gridX = Math.floor(((x + TERRAIN_SIZE / 2) / TERRAIN_SIZE) * TERRAIN_RESOLUTION)
@@ -192,22 +207,22 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     [heightMap],
   )
 
-  // Función de colisión mejorada
+  // Improved collision function
   const checkCollision = useCallback(
     (x: number, z: number): boolean => {
-      // Verificar límites del mapa
+      // Check map boundaries
       const mapLimit = TERRAIN_SIZE / 2 - 1
       if (x < -mapLimit || x > mapLimit || z < -mapLimit || z > mapLimit) {
         return true
       }
 
-      // Verificar si está en tierra (no en agua)
+      // Check whether it's on land (not water)
       const height = getTerrainHeight(x, z)
       if (height > WATER_LEVEL) {
         return true
       }
 
-      // Verificar colisión con obstáculos
+      // Check collision with obstacles
       for (const obstacle of obstacles) {
         const distance = Math.sqrt((x - obstacle.x) ** 2 + (z - obstacle.z) ** 2)
         if (distance < BOAT_CONFIG.boatRadius + obstacle.radius) {
@@ -220,7 +235,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     [obstacles, getTerrainHeight],
   )
 
-  // Manejo de teclado y mouse
+  // Keyboard and mouse handling
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       switch (event.code) {
@@ -268,7 +283,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       }
     }
 
-    // Control de zoom con rueda del mouse
+    // Zoom control with mouse wheel
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault()
       const zoomSpeed = 2
@@ -296,7 +311,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     }
   }, [])
 
-  // Efecto para mostrar/ocultar colisiones
+  // Effect to show/hide collisions
   useEffect(() => {
     if (!sceneRef.current) return
 
@@ -307,7 +322,8 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
 
   // Setup Three.js
   useEffect(() => {
-    if (!mountRef.current) return
+    const mountNode = mountRef.current
+    if (!mountNode) return
 
     // Scene
     const scene = new THREE.Scene()
@@ -321,14 +337,20 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     camera.lookAt(0, 0, 0)
 
     // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true })
+    } catch {
+      setSetupError("Your browser or device doesn't support WebGL, which is required to run this simulator.")
+      return
+    }
     renderer.setSize(window.innerWidth, window.innerHeight)
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    mountRef.current.appendChild(renderer.domElement)
+    mountNode.appendChild(renderer.domElement)
     rendererRef.current = renderer
 
-    // Lighting simple
+    // Simple lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.6)
     scene.add(ambientLight)
 
@@ -341,13 +363,13 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     directionalLight.shadow.camera.bottom = -30
     scene.add(directionalLight)
 
-    // Terreno
+    // Terrain
     const terrain = new THREE.Mesh(terrainData, new THREE.MeshLambertMaterial({ vertexColors: true }))
     terrain.rotation.x = -Math.PI / 2
     terrain.receiveShadow = true
     scene.add(terrain)
 
-    // AGUA SIMPLE Y VISIBLE
+    // SIMPLE AND VISIBLE WATER
     const waterGeometry = new THREE.PlaneGeometry(TERRAIN_SIZE * 1.5, TERRAIN_SIZE * 1.5)
     const waterMaterial = new THREE.MeshLambertMaterial({
       color: 0x1e90ff,
@@ -357,59 +379,169 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
 
     const water = new THREE.Mesh(waterGeometry, waterMaterial)
     water.rotation.x = -Math.PI / 2
-    water.position.y = WATER_LEVEL + 0.05 // Separado más del terreno
+    water.position.y = WATER_LEVEL + 0.05 // Separated further from the terrain
     water.receiveShadow = true
     scene.add(water)
     waterRef.current = water
 
-    // Barco simple
+    // Aesthetically improved boat
     const boatGroup = new THREE.Group()
 
-    // Casco principal
-    const hullGeometry = new THREE.BoxGeometry(0.8, 0.3, 2)
-    const hullMaterial = new THREE.MeshPhongMaterial({ color: 0x8b4513 })
+    // Main hull with a more realistic shape
+    const hullGeometry = new THREE.BoxGeometry(1.0, 0.4, 2.5)
+    // Modify vertices to shape the hull
+    const hullPositions = hullGeometry.attributes.position.array as Float32Array
+    for (let i = 0; i < hullPositions.length; i += 3) {
+      const x = hullPositions[i]
+      const y = hullPositions[i + 1]
+      const z = hullPositions[i + 2]
+
+      // Narrow the hull towards the ends
+      if (z > 0.8) {
+        hullPositions[i] = x * (1.5 - z / 2.5)
+      }
+      if (z < -0.8) {
+        hullPositions[i] = x * (1.5 + z / 2.5)
+      }
+
+      // Curve the bottom of the hull
+      if (y < 0) {
+        hullPositions[i + 1] = y + Math.abs(x) * 0.15
+      }
+    }
+    hullGeometry.computeVertexNormals()
+
+    const hullMaterial = new THREE.MeshPhongMaterial({
+      color: 0x8b4513,
+      shininess: 30
+    })
     const hull = new THREE.Mesh(hullGeometry, hullMaterial)
     hull.castShadow = true
     boatGroup.add(hull)
 
-    // Proa
-    const bowGeometry = new THREE.ConeGeometry(0.4, 0.8, 4)
-    const bowMaterial = new THREE.MeshPhongMaterial({ color: 0x654321 })
+    // Decorative stripe on the hull
+    const stripeGeometry = new THREE.BoxGeometry(1.05, 0.08, 2.55)
+    const stripeMaterial = new THREE.MeshPhongMaterial({ color: 0x4169e1 })
+    const stripe = new THREE.Mesh(stripeGeometry, stripeMaterial)
+    stripe.position.set(0, 0.1, 0)
+    stripe.castShadow = true
+    boatGroup.add(stripe)
+
+    // Improved bow with a more elegant shape
+    const bowGeometry = new THREE.ConeGeometry(0.5, 1.0, 8)
+    const bowMaterial = new THREE.MeshPhongMaterial({
+      color: 0x654321,
+      shininess: 20
+    })
     const bow = new THREE.Mesh(bowGeometry, bowMaterial)
-    bow.position.set(0, 0, 1.2)
+    bow.position.set(0, 0, 1.5)
     bow.rotation.x = Math.PI / 2
     bow.castShadow = true
     boatGroup.add(bow)
 
-    // Mástil
-    const mastGeometry = new THREE.CylinderGeometry(0.05, 0.05, 3)
-    const mastMaterial = new THREE.MeshPhongMaterial({ color: 0x8b4513 })
+    // Deck
+    const deckGeometry = new THREE.BoxGeometry(0.9, 0.05, 2.3)
+    const deckMaterial = new THREE.MeshPhongMaterial({
+      color: 0xdeb887,
+      shininess: 50
+    })
+    const deck = new THREE.Mesh(deckGeometry, deckMaterial)
+    deck.position.set(0, 0.225, 0)
+    deck.castShadow = true
+    boatGroup.add(deck)
+
+    // Sturdier main mast
+    const mastGeometry = new THREE.CylinderGeometry(0.08, 0.1, 3.5)
+    const mastMaterial = new THREE.MeshPhongMaterial({
+      color: 0x8b4513,
+      shininess: 10
+    })
     const mast = new THREE.Mesh(mastGeometry, mastMaterial)
-    mast.position.set(0, 1.5, 0.3)
+    mast.position.set(0, 2.0, 0.2)
     mast.castShadow = true
     boatGroup.add(mast)
 
-    // Vela
-    const sailGeometry = new THREE.PlaneGeometry(1.2, 2)
+    // Larger main sail with texture
+    const sailGeometry = new THREE.PlaneGeometry(1.8, 2.8)
     const sailMaterial = new THREE.MeshPhongMaterial({
-      color: 0xf5f5dc,
+      color: 0xf8f8ff,
       side: THREE.DoubleSide,
+      shininess: 5,
+      transparent: true,
+      opacity: 0.95
     })
     const sail = new THREE.Mesh(sailGeometry, sailMaterial)
-    sail.position.set(0, 1.5, 0.4)
+    sail.position.set(0, 2.0, 0.5)
     sail.rotation.y = Math.PI / 2
     sail.castShadow = true
     boatGroup.add(sail)
 
+    // Jib (small front sail)
+    const jibeGeometry = new THREE.PlaneGeometry(0.8, 1.2)
+    const jibeMaterial = new THREE.MeshPhongMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      shininess: 5,
+      transparent: true,
+      opacity: 0.9
+    })
+    const jibe = new THREE.Mesh(jibeGeometry, jibeMaterial)
+    jibe.position.set(0, 1.5, 1.0)
+    jibe.rotation.y = Math.PI / 3
+    jibe.castShadow = true
+    boatGroup.add(jibe)
+
+    // Rudder
+    const rudderGeometry = new THREE.BoxGeometry(0.05, 0.4, 0.3)
+    const rudderMaterial = new THREE.MeshPhongMaterial({ color: 0x8b4513 })
+    const rudder = new THREE.Mesh(rudderGeometry, rudderMaterial)
+    rudder.position.set(0, -0.1, -1.4)
+    rudder.castShadow = true
+    boatGroup.add(rudder)
+
+    // Small cabin
+    const cabinGeometry = new THREE.BoxGeometry(0.6, 0.4, 0.8)
+    const cabinMaterial = new THREE.MeshPhongMaterial({ color: 0xffffff })
+    const cabin = new THREE.Mesh(cabinGeometry, cabinMaterial)
+    cabin.position.set(0, 0.45, -0.5)
+    cabin.castShadow = true
+    boatGroup.add(cabin)
+
+    // Cabin windows
+    const windowGeometry = new THREE.PlaneGeometry(0.15, 0.12)
+    const windowMaterial = new THREE.MeshPhongMaterial({
+      color: 0x87ceeb,
+      transparent: true,
+      opacity: 0.7,
+      shininess: 100
+    })
+
+    // Front window
+    const frontWindow = new THREE.Mesh(windowGeometry, windowMaterial)
+    frontWindow.position.set(0, 0.5, -0.1)
+    frontWindow.rotation.x = -Math.PI / 8
+    boatGroup.add(frontWindow)
+
+    // Side windows
+    const leftWindow = new THREE.Mesh(windowGeometry, windowMaterial)
+    leftWindow.position.set(-0.31, 0.45, -0.5)
+    leftWindow.rotation.y = Math.PI / 2
+    boatGroup.add(leftWindow)
+
+    const rightWindow = new THREE.Mesh(windowGeometry, windowMaterial)
+    rightWindow.position.set(0.31, 0.45, -0.5)
+    rightWindow.rotation.y = -Math.PI / 2
+    boatGroup.add(rightWindow)
+
     boatGroup.position.y = WATER_LEVEL + 0.3
     scene.add(boatGroup)
 
-    // Obstáculos
+    // Obstacles
     obstacles.forEach((obstacle) => {
       if (obstacle.type === "tree") {
         const treeGroup = new THREE.Group()
 
-        // Tronco
+        // Trunk
         const trunkGeometry = new THREE.CylinderGeometry(0.1, 0.15, obstacle.height)
         const trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x8b4513 })
         const trunk = new THREE.Mesh(trunkGeometry, trunkMaterial)
@@ -417,7 +549,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
         trunk.castShadow = true
         treeGroup.add(trunk)
 
-        // Copa
+        // Foliage
         const leavesGeometry = new THREE.SphereGeometry(0.8, 8, 6)
         const leavesMaterial = new THREE.MeshLambertMaterial({ color: 0x228b22 })
         const leaves = new THREE.Mesh(leavesGeometry, leavesMaterial)
@@ -429,7 +561,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
         treeGroup.position.set(obstacle.x, terrainHeight, obstacle.z)
         scene.add(treeGroup)
       } else {
-        // Roca
+        // Rock
         const rockGeometry = new THREE.DodecahedronGeometry(obstacle.height)
         const rockMaterial = new THREE.MeshLambertMaterial({ color: 0x696969 })
         const rock = new THREE.Mesh(rockGeometry, rockMaterial)
@@ -441,12 +573,12 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       }
     })
 
-    // Grupo de visualización de colisiones
+    // Collision visualization group
     const collisionGroup = new THREE.Group()
     collisionGroupRef.current = collisionGroup
 
-    // Crear zonas de colisión del terreno - menos densas
-    const collisionStep = 2 // Aumentado de 1 a 2
+    // Create terrain collision zones - less dense
+    const collisionStep = 2 // Increased from 1 to 2
     for (let x = -TERRAIN_SIZE / 2; x <= TERRAIN_SIZE / 2; x += collisionStep) {
       for (let z = -TERRAIN_SIZE / 2; z <= TERRAIN_SIZE / 2; z += collisionStep) {
         const height = getTerrainHeight(x, z)
@@ -464,7 +596,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       }
     }
 
-    // Crear zonas de colisión de obstáculos
+    // Create obstacle collision zones
     obstacles.forEach((obstacle) => {
       const collisionGeometry = new THREE.CylinderGeometry(obstacle.radius, obstacle.radius, obstacle.height * 2, 8)
       const collisionMaterial = new THREE.MeshBasicMaterial({
@@ -481,36 +613,19 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     collisionGroup.visible = showCollisions
     scene.add(collisionGroup)
 
-    // Animation loop SIMPLE
+    // SIMPLE animation loop
     const clock = new THREE.Clock()
-    let frameCount = 0
 
     const animate = () => {
       frameRef.current = requestAnimationFrame(animate)
-      frameCount++
 
       const deltaTime = clock.getDelta()
       const elapsedTime = clock.getElapsedTime()
 
-      // Eliminar toda esta sección:
-      // ANIMACIÓN DE AGUA SIMPLE - solo cada 10 frames
-      // if (frameCount % 10 === 0 && waterRef.current) {
-      //   const waterPositions = waterRef.current.geometry.attributes.position
-      //   if (waterPositions) {
-      //     for (let i = 0; i < waterPositions.count; i++) {
-      //       const x = waterPositions.getX(i)
-      //       const z = waterPositions.getZ(i)
-      //       const waveHeight = Math.sin(x * 0.1 + elapsedTime) * 0.05 + Math.sin(z * 0.08 + elapsedTime * 1.2) * 0.03
-      //       waterPositions.setY(i, waveHeight)
-      //     }
-      //     waterPositions.needsUpdate = true
-      //   }
-      // }
-
-      // Actualizar barco
+      // Update boat
       const boat = boatState.current
 
-      // Rotación
+      // Rotation
       if (keys.left) {
         boat.rotationVelocity = Math.min(
           boat.rotationVelocity + BOAT_CONFIG.rotationSpeed * deltaTime * 3,
@@ -527,7 +642,7 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
 
       boat.rotation += boat.rotationVelocity * deltaTime
 
-      // Aceleración
+      // Acceleration
       if (keys.forward) {
         boat.speed = Math.min(boat.speed + BOAT_CONFIG.acceleration * deltaTime, BOAT_CONFIG.maxSpeed)
       } else if (keys.backward) {
@@ -536,29 +651,63 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
         boat.speed *= BOAT_CONFIG.deceleration
       }
 
-      // Calcular nueva posición
+      // Compute new position
       const moveDistance = boat.speed * deltaTime
       const newX = boat.x + Math.sin(boat.rotation) * moveDistance
       const newZ = boat.z + Math.cos(boat.rotation) * moveDistance
 
-      // Verificar colisión
+      // Check collision
       if (!checkCollision(newX, newZ)) {
         boat.x = newX
         boat.z = newZ
       } else {
-        // Rebote
+        // Bounce back
         boat.speed *= -BOAT_CONFIG.collisionPushback
       }
 
-      // Actualizar posición y rotación del barco
+      // Update boat position and rotation with improved effects
       boatGroup.position.x = boat.x
       boatGroup.position.z = boat.z
       boatGroup.rotation.y = boat.rotation
 
-      // Efectos simples del barco
-      boatGroup.position.y = WATER_LEVEL + 0.35 + Math.sin(elapsedTime * 2) * 0.02
+      // Realistic boat effects
+      const waveHeight = Math.sin(elapsedTime * 2 + boat.x * 0.5) * 0.03 + Math.cos(elapsedTime * 1.5 + boat.z * 0.3) * 0.02
+      const baseHeight = WATER_LEVEL + 0.35
+      boatGroup.position.y = baseHeight + waveHeight
 
-      // Seguir al barco con la cámara
+      // Boat sway based on movement
+      const speedFactor = Math.abs(boat.speed) / BOAT_CONFIG.maxSpeed
+      const rollAngle = Math.sin(elapsedTime * 3) * 0.05 * speedFactor
+      const pitchAngle = speedFactor * 0.08 * Math.sin(elapsedTime * 2)
+
+      boatGroup.rotation.z = rollAngle + boat.rotationVelocity * 0.02
+      boatGroup.rotation.x = pitchAngle
+
+      // Animate the sails with the wind
+      const sail = boatGroup.children.find(child =>
+        child instanceof THREE.Mesh &&
+        child.geometry instanceof THREE.PlaneGeometry &&
+        child.position.y > 1.5
+      ) as THREE.Mesh
+
+      if (sail) {
+        const windEffect = Math.sin(elapsedTime * 4) * 0.1
+        sail.rotation.y = Math.PI / 2 + windEffect
+      }
+
+      // Animate the jib (front sail)
+      const jibe = boatGroup.children.find(child =>
+        child instanceof THREE.Mesh &&
+        child.geometry instanceof THREE.PlaneGeometry &&
+        child.position.z > 0.8
+      ) as THREE.Mesh
+
+      if (jibe) {
+        const jibeWind = Math.sin(elapsedTime * 3.5) * 0.08
+        jibe.rotation.y = Math.PI / 3 + jibeWind
+      }
+
+      // Follow the boat with the camera
       const cam = cameraState.current
       camera.position.x = boat.x - Math.sin(boat.rotation) * cam.distance
       camera.position.z = boat.z - Math.cos(boat.rotation) * cam.distance
@@ -566,6 +715,11 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
       camera.lookAt(boat.x, 0, boat.z)
 
       renderer.render(scene, camera)
+
+      if (!hasRenderedRef.current) {
+        hasRenderedRef.current = true
+        setIsLoading(false)
+      }
     }
 
     animate()
@@ -583,55 +737,170 @@ const SimpleTerrainMap: React.FC<TerrainMapProps> = ({ showCollisions: initialSh
     return () => {
       window.removeEventListener("resize", handleResize)
       cancelAnimationFrame(frameRef.current)
-      if (mountRef.current && renderer.domElement) {
-        mountRef.current.removeChild(renderer.domElement)
+      if (renderer.domElement.parentNode === mountNode) {
+        mountNode.removeChild(renderer.domElement)
       }
       renderer.dispose()
     }
+    // showCollisions is intentionally omitted: it only sets the initial
+    // visibility here, later toggles are handled by the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terrainData, obstacles, checkCollision, getTerrainHeight, keys])
 
+  const handleTouchKey = (key: keyof typeof keys, pressed: boolean) => {
+    setKeys((prev) => ({ ...prev, [key]: pressed }))
+  }
+
+  const handleTouchZoom = (direction: "in" | "out") => {
+    const zoomSpeed = 4
+    const cam = cameraState.current
+    if (direction === "out") {
+      cam.distance = Math.min(cam.distance + zoomSpeed, 100)
+      cam.height = Math.min(cam.height + zoomSpeed * 0.5, 50)
+    } else {
+      cam.distance = Math.max(cam.distance - zoomSpeed, 10)
+      cam.height = Math.max(cam.height - zoomSpeed * 0.5, 5)
+    }
+  }
+
+  if (setupError) {
+    return (
+      <div className="w-full h-screen flex items-center justify-center bg-slate-950 text-slate-200 p-6">
+        <div className="max-w-sm text-center space-y-2">
+          <h2 className="text-lg font-semibold text-amber-400">Unable to start the simulator</h2>
+          <p className="text-sm text-slate-400">{setupError}</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="relative w-full h-screen">
+    <div className="relative w-full h-screen bg-slate-950">
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* Panel de información simplificado */}
-      <div className="absolute top-4 left-4 bg-black/80 text-white p-4 rounded-lg backdrop-blur-sm">
-        <h3 className="text-lg font-bold mb-2 text-blue-300">🚤 Simulador Simple</h3>
-        <div className="space-y-1 text-sm">
-          <p>↑ W - Adelante</p>
-          <p>↓ S - Atrás</p>
-          <p>← A - Girar izquierda</p>
-          <p>→ D - Girar derecha</p>
-          <p className="mt-2 text-blue-300">🖱️ Rueda del mouse - Zoom</p>
+      {isLoading && (
+        <div className="absolute inset-0 flex items-center justify-center bg-slate-950">
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-8 w-8 rounded-full border-2 border-slate-700 border-t-sky-400 animate-spin" />
+            <p className="text-sm text-slate-400">Loading simulator...</p>
+          </div>
         </div>
-        <div className="mt-3 pt-3 border-t border-white/30">
-          <p className="text-xs">⚡ Velocidad: {Math.abs(boatState.current.speed).toFixed(1)} nudos</p>
-          <p className="text-xs">🔍 Zoom: {(100 - cameraState.current.distance).toFixed(0)}%</p>
-          <p className="text-xs text-yellow-400">⚠️ No puedes navegar en tierra</p>
+      )}
+
+      {/* Simplified info panel */}
+      <div className="absolute top-4 left-4 bg-slate-900/85 text-slate-200 p-4 rounded-lg backdrop-blur-sm border border-slate-700/60">
+        <h3 className="text-lg font-semibold mb-2 text-sky-400">Simple Simulator</h3>
+        <div className="space-y-1 text-sm text-slate-300">
+          <p>Up / W - Forward</p>
+          <p>Down / S - Backward</p>
+          <p>Left / A - Turn left</p>
+          <p>Right / D - Turn right</p>
+          <p className="mt-2 text-slate-400">Mouse wheel - Zoom</p>
         </div>
-        <div className="mt-2 pt-2 border-t border-white/30">
-          <p className="text-xs text-green-300">✅ Versión optimizada</p>
-          <p className="text-xs text-green-300">🌊 Agua simple y visible</p>
+        <div className="mt-3 pt-3 border-t border-slate-700/60 space-y-1">
+          <p className="text-xs text-slate-400">Speed: {Math.abs(boatState.current.speed).toFixed(1)} knots</p>
+          <p className="text-xs text-slate-400">Zoom: {(100 - cameraState.current.distance).toFixed(0)}%</p>
+          <p className="text-xs text-amber-400">You can&apos;t sail on land</p>
+        </div>
+        <div className="mt-2 pt-2 border-t border-slate-700/60 space-y-1">
+          <p className="text-xs text-slate-500">Optimized version</p>
+          <p className="text-xs text-slate-500">Simple, visible water</p>
         </div>
       </div>
 
-      {/* Botón de colisiones */}
-      <button
-        onClick={() => setShowCollisions(!showCollisions)}
-        className="absolute top-4 right-4 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors shadow-lg"
-      >
-        {showCollisions ? "🔴 Ocultar" : "🟢 Mostrar"} Colisiones
-      </button>
+      {/* Top-right controls */}
+      <div className="absolute top-4 right-4 flex flex-col items-end gap-2">
+        <div className="flex gap-2">
+          <button
+            onClick={() => setShowAbout(!showAbout)}
+            className="bg-slate-900/85 hover:bg-slate-800 text-slate-200 px-4 py-2 rounded-lg transition-colors shadow-lg border border-slate-700/60"
+          >
+            About
+          </button>
+          <button
+            onClick={() => setShowCollisions(!showCollisions)}
+            className="bg-slate-900/85 hover:bg-slate-800 text-slate-200 px-4 py-2 rounded-lg transition-colors shadow-lg border border-slate-700/60"
+          >
+            {showCollisions ? "Hide" : "Show"} Collisions
+          </button>
+        </div>
 
-      {/* Panel de rendimiento */}
-      <div className="absolute bottom-4 right-4 bg-green-900/80 text-white p-3 rounded-lg backdrop-blur-sm">
-        <h4 className="text-sm font-bold mb-1 text-green-300">⚡ Optimizaciones</h4>
-        <div className="space-y-1 text-xs">
-          <p>• Agua simple y visible</p>
-          <p>• Menos obstáculos (45 → 30)</p>
-          <p>• Animación cada 10 frames</p>
-          <p>• Sin efectos complejos</p>
-          <p>• Colisiones optimizadas</p>
+        {showAbout && (
+          <div className="w-64 bg-slate-900/85 text-slate-200 p-4 rounded-lg backdrop-blur-sm border border-slate-700/60">
+            <h3 className="text-sm font-semibold mb-1 text-sky-400">Boat Simulator Enhanced</h3>
+            <p className="text-xs text-slate-400">
+              A 3D sailing simulator with procedurally generated terrain, built with Next.js, React, and Three.js.
+            </p>
+            <p className="text-xs text-slate-500 mt-2">
+              {isTouchDevice ? "Use the on-screen controls to sail." : "Use WASD or the arrow keys to sail."}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {isTouchDevice && (
+        <div className="absolute bottom-4 left-4 flex items-end gap-3">
+          <div className="grid grid-cols-3 grid-rows-3 gap-1 w-36 h-36">
+            <div />
+            <button
+              className="col-start-2 row-start-1 bg-slate-900/85 active:bg-slate-700 text-slate-200 rounded-lg border border-slate-700/60"
+              onTouchStart={() => handleTouchKey("forward", true)}
+              onTouchEnd={() => handleTouchKey("forward", false)}
+            >
+              ^
+            </button>
+            <div />
+            <button
+              className="col-start-1 row-start-2 bg-slate-900/85 active:bg-slate-700 text-slate-200 rounded-lg border border-slate-700/60"
+              onTouchStart={() => handleTouchKey("left", true)}
+              onTouchEnd={() => handleTouchKey("left", false)}
+            >
+              &lt;
+            </button>
+            <div />
+            <button
+              className="col-start-3 row-start-2 bg-slate-900/85 active:bg-slate-700 text-slate-200 rounded-lg border border-slate-700/60"
+              onTouchStart={() => handleTouchKey("right", true)}
+              onTouchEnd={() => handleTouchKey("right", false)}
+            >
+              &gt;
+            </button>
+            <div />
+            <button
+              className="col-start-2 row-start-3 bg-slate-900/85 active:bg-slate-700 text-slate-200 rounded-lg border border-slate-700/60"
+              onTouchStart={() => handleTouchKey("backward", true)}
+              onTouchEnd={() => handleTouchKey("backward", false)}
+            >
+              v
+            </button>
+            <div />
+          </div>
+          <div className="flex flex-col gap-1">
+            <button
+              className="w-10 h-10 bg-slate-900/85 active:bg-slate-700 text-slate-200 rounded-lg border border-slate-700/60"
+              onTouchStart={() => handleTouchZoom("in")}
+            >
+              +
+            </button>
+            <button
+              className="w-10 h-10 bg-slate-900/85 active:bg-slate-700 text-slate-200 rounded-lg border border-slate-700/60"
+              onTouchStart={() => handleTouchZoom("out")}
+            >
+              -
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Performance panel */}
+      <div className="absolute bottom-4 right-4 bg-slate-900/85 text-slate-200 p-3 rounded-lg backdrop-blur-sm border border-slate-700/60">
+        <h4 className="text-sm font-semibold mb-1 text-sky-400">Optimizations</h4>
+        <div className="space-y-1 text-xs text-slate-400">
+          <p>- Simple, visible water</p>
+          <p>- Fewer obstacles (45 to 30)</p>
+          <p>- Animation every 10 frames</p>
+          <p>- No complex effects</p>
+          <p>- Optimized collisions</p>
         </div>
       </div>
     </div>

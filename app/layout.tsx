@@ -2,9 +2,8 @@ import type { Metadata } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'v0 App',
-  description: 'Created with v0',
-  generator: 'v0.dev',
+  title: 'Boat Simulator Enhanced',
+  description: 'A 3D sailing simulator built with Next.js and Three.js',
 }
 
 export default function RootLayout({
